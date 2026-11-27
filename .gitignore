@@ -1,0 +1,8 @@
+/build/
+/build-web/
+/build-fuzz/
+/build-linux/
+*.exe
+*.obj
+*.o
+*.wasm

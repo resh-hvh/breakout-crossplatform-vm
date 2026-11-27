@@ -1,0 +1,22 @@
+WCL ?= wcl
+DOS_DIR ?= build/dos
+DOS_FLAGS ?= -q -bt=dos -0 -ms -za99 -w4
+
+SOURCES := platform/dos/main.c src/core/core.c src/vm/vm.c
+HEADERS := src/core/core.h src/vm/vm.h src/vm/bytecode.h
+
+.PHONY: all clean
+.DELETE_ON_ERROR:
+
+all: $(DOS_DIR)/breakout.exe
+
+$(DOS_DIR)/breakout.exe: $(SOURCES) $(HEADERS) Makefile.dos | $(DOS_DIR)
+	cd "$(DOS_DIR)" && $(WCL) $(DOS_FLAGS) -fe=breakout.exe \
+		$(foreach source,$(SOURCES),"$(abspath $(source))")
+
+$(DOS_DIR):
+	mkdir -p "$@"
+
+clean:
+	rm -f "$(DOS_DIR)/breakout.exe" "$(DOS_DIR)/main.obj" \
+		"$(DOS_DIR)/core.obj" "$(DOS_DIR)/vm.obj"

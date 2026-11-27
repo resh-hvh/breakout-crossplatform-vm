@@ -1,0 +1,25 @@
+EMCC ?= emcc
+WEB_DIR ?= build-web
+WEB_FLAGS ?= -O2
+
+SOURCES := platform/web/main.c src/core/core.c src/vm/vm.c
+HEADERS := src/core/core.h src/vm/vm.h src/vm/bytecode.h
+WEB_RUNTIME := $(WEB_DIR)/breakout.js $(WEB_DIR)/breakout.wasm
+
+.PHONY: all clean
+.DELETE_ON_ERROR:
+
+all: $(WEB_DIR)/index.html $(WEB_RUNTIME)
+
+# Одна команда создаёт обе части рантайма, в том числе при сборке с -j.
+$(WEB_RUNTIME) &: $(SOURCES) $(HEADERS) Makefile.web | $(WEB_DIR)
+	$(EMCC) -std=c99 $(WEB_FLAGS) -sENVIRONMENT=web $(SOURCES) -o "$(WEB_DIR)/breakout.js"
+
+$(WEB_DIR)/index.html: platform/web/index.html | $(WEB_DIR)
+	cp "$<" "$@"
+
+$(WEB_DIR):
+	mkdir -p "$@"
+
+clean:
+	rm -f "$(WEB_DIR)/index.html" "$(WEB_DIR)/breakout.js" "$(WEB_DIR)/breakout.wasm"
