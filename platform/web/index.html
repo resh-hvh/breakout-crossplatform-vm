@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Breakout</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+            --paper: #eee5d6;
+            --case: #211b2b;
+            --bezel: #594b67;
+            --control: #3b3048;
+            --label: #fff5e7;
+            --start: #ffc77d;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        body {
+            display: grid;
+            justify-items: center;
+            align-content: center;
+            min-height: 100vh;
+            min-height: 100svh;
+            margin: 0;
+            padding: clamp(8px, 4vw, 32px);
+            background: var(--paper);
+        }
+
+        main {
+            width: min(100%, 560px);
+            padding: clamp(8px, 3vw, 20px);
+            background: var(--case);
+            color: var(--label);
+            border: 1px solid #17121e;
+            border-radius: 14px;
+            box-shadow: 0 5px 0 #a39286;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            image-rendering: pixelated;
+            background: #000;
+            border: 2px solid var(--bezel);
+            border-radius: 5px;
+        }
+
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: clamp(5px, 2vw, 12px);
+            margin-block-start: clamp(8px, 3vw, 16px);
+        }
+
+        button {
+            min-height: 48px;
+            padding: 6px 3px;
+            border: 1px solid var(--bezel);
+            border-radius: 5px;
+            background: var(--control);
+            color: var(--label);
+            font-family: inherit;
+            font-size: clamp(0.75rem, 3vw, 1rem);
+            font-weight: 700;
+            cursor: pointer;
+            touch-action: none;
+            user-select: none;
+        }
+
+        button[data-button="4"] {
+            background: var(--start);
+            border-color: var(--start);
+            color: var(--case);
+        }
+
+        button:active, button.held { box-shadow: inset 0 0 0 3px #0005; }
+        button:focus-visible { outline: 2px solid var(--label); outline-offset: 3px; }
+        button:disabled { cursor: default; opacity: 0.55; }
+
+        .hint, #status {
+            margin: 12px 0 0;
+            font-size: 0.78rem;
+            line-height: 1.5;
+        }
+
+        .hint { color: #dbcddb; }
+        #status { color: var(--start); }
+
+        @media (hover: none) and (pointer: coarse) {
+            .hint { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <main aria-label="Игра Breakout">
+        <canvas id="screen" width="480" height="450" aria-label="Игровое поле 40 на 25">
+            Для игры нужен браузер с поддержкой Canvas.
+        </canvas>
+        <div class="controls" role="group" aria-label="Управление игрой">
+            <button type="button" data-button="1"><span aria-hidden="true">←</span> Влево</button>
+            <button type="button" data-button="4">Старт</button>
+            <button type="button" data-button="2">Вправо <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="hint">← → или A/D — движение. Пробел или Enter — старт. Esc — выход.</p>
+        <p id="status" role="status">Загрузка игры…</p>
+    </main>
+    <script>
+        const canvas = document.getElementById("screen");
+        const context = canvas.getContext("2d");
+        const statusMessage = document.getElementById("status");
+        const controls = document.querySelectorAll("[data-button]");
+        // Биты снимка соответствуют маскам CORE_INPUT в ядре.
+        const LEFT = 1, RIGHT = 2, START = 4, EXIT = 8;
+        const keys = new Map([
+            ["ArrowLeft", LEFT], ["KeyA", LEFT], ["ArrowRight", RIGHT], ["KeyD", RIGHT],
+            ["Space", START], ["Enter", START], ["NumpadEnter", START], ["Escape", EXIT], ["KeyQ", EXIT]
+        ]);
+        const pressedKeys = new Map();
+        const pressedPointers = new Map();
+        const palette = [
+            "#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500", "#aaaaaa",
+            "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"
+        ];
+        const previousChars = new Uint8Array(40 * 25);
+        const previousAttrs = new Uint8Array(40 * 25).fill(255);
+        let pendingButtons = 0;
+        let stopped = false;
+
+        if (context) {
+            context.font = "bold 15px monospace";
+            context.textBaseline = "middle";
+            context.textAlign = "center";
+        }
+
+        function clearInput() {
+            pressedKeys.clear();
+            pressedPointers.clear();
+            pendingButtons = 0;
+            for (const button of controls) button.classList.remove("held");
+        }
+
+        function readButtons() {
+            // Короткое касание между двумя тиками тоже попадёт в снимок.
+            let buttons = pendingButtons;
+            pendingButtons = 0;
+            for (const button of pressedKeys.values()) buttons |= button;
+            for (const button of pressedPointers.values()) buttons |= button;
+            for (const control of controls) {
+                control.classList.toggle("held", Boolean(buttons & Number(control.dataset.button)));
+            }
+            return buttons;
+        }
+
+        window.addEventListener("keydown", (event) => {
+            const button = keys.get(event.code);
+            if (stopped || !button || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (button === START && event.target instanceof HTMLButtonElement) return;
+            event.preventDefault();
+            if (!event.repeat) {
+                pressedKeys.set(event.code, button);
+                pendingButtons |= button;
+            }
+        });
+        window.addEventListener("keyup", (event) => {
+            if (pressedKeys.delete(event.code)) event.preventDefault();
+        });
+        window.addEventListener("blur", clearInput);
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) clearInput();
+        });
+
+        for (const control of controls) {
+            const button = Number(control.dataset.button);
+            control.addEventListener("pointerdown", (event) => {
+                if (stopped || event.button !== 0) return;
+                event.preventDefault();
+                control.setPointerCapture(event.pointerId);
+                pressedPointers.set(event.pointerId, button);
+                pendingButtons |= button;
+            });
+            for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+                control.addEventListener(type, (event) => pressedPointers.delete(event.pointerId));
+            }
+            control.addEventListener("click", (event) => {
+                // Клавиатурная активация кнопки и действия ассистивных технологий.
+                if (!stopped && event.detail === 0 && !event.pointerType) pendingButtons |= button;
+            });
+        }
+
+        function draw(chars, attrs, width, height) {
+            if (stopped) return;
+            const cellWidth = canvas.width / width;
+            const cellHeight = canvas.height / height;
+
+            for (let i = 0; i < chars.length; ++i) {
+                const glyph = chars[i];
+                const attr = attrs[i];
+                if (glyph === previousChars[i] && attr === previousAttrs[i]) continue;
+                previousChars[i] = glyph;
+                previousAttrs[i] = attr;
+
+                const x = (i % width) * cellWidth;
+                const y = Math.floor(i / width) * cellHeight;
+                context.fillStyle = palette[(attr >> 4) & 7];
+                context.fillRect(x, y, cellWidth, cellHeight);
+                if (glyph !== 0x20) {
+                    context.fillStyle = palette[attr & 15];
+                    context.fillText(String.fromCharCode(glyph), x + cellWidth / 2, y + cellHeight / 2, cellWidth);
+                }
+            }
+            statusMessage.hidden = true;
+        }
+
+        function showStopped(message) {
+            stopped = true;
+            clearInput();
+            for (const control of controls) control.disabled = true;
+            statusMessage.textContent = message;
+            statusMessage.hidden = false;
+        }
+
+        function stop(fault) {
+            showStopped(fault ? `Ошибка виртуальной машины (${fault}).` : "Игра остановлена. Обновите страницу, чтобы начать заново.");
+        }
+
+        globalThis["breakoutWeb"] = {"readButtons": readButtons, "draw": draw, "stop": stop};
+        var Module = {
+            onAbort: () => showStopped("Не удалось запустить игру. Обновите страницу, чтобы попробовать снова.")
+        };
+
+        if (context) {
+            const runtime = document.createElement("script");
+            runtime.src = "breakout.js";
+            runtime.addEventListener("error", Module.onAbort);
+            document.body.append(runtime);
+        } else {
+            showStopped("В этом браузере недоступен Canvas 2D.");
+        }
+    </script>
+</body>
+</html>
